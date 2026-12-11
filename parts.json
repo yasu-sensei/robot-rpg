@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "parts": [
+    {
+      "id": "test-head",
+      "name": "テスト頭部（未採用）",
+      "slot": "head",
+      "image": "assets/head/test_head.png",
+      "joint": { "x": 0.5, "y": 0.96 },
+      "placement": { "x": 50, "y": 30, "scale": 1, "rotation": 0, "z": 5 },
+      "performance": { "kanjiTimeSeconds": null }
+    },
+    {
+      "id": "empty-body",
+      "name": "胴の仮配置",
+      "slot": "body",
+      "image": null,
+      "joint": { "x": 0.5, "y": 0.2 },
+      "placement": { "x": 50, "y": 30, "scale": 1, "rotation": 0, "z": 3 },
+      "performance": { "hp": null }
+    },
+    {
+      "id": "empty-right-arm",
+      "name": "右腕の仮配置",
+      "slot": "right-arm",
+      "image": null,
+      "joint": { "x": 0.5, "y": 0.2 },
+      "placement": { "x": 36, "y": 40, "scale": 1, "rotation": 0, "z": 4 },
+      "performance": { "attack": null }
+    },
+    {
+      "id": "empty-left-arm",
+      "name": "左腕の仮配置",
+      "slot": "left-arm",
+      "image": null,
+      "joint": { "x": 0.5, "y": 0.2 },
+      "placement": { "x": 64, "y": 40, "scale": 1, "rotation": 0, "z": 1 },
+      "performance": { "damageReduction": null }
+    },
+    {
+      "id": "empty-legs",
+      "name": "脚の仮配置",
+      "slot": "legs",
+      "image": null,
+      "joint": { "x": 0.5, "y": 0.15 },
+      "placement": { "x": 50, "y": 60, "scale": 1, "rotation": 0, "z": 2 },
+      "performance": { "mathTimeSeconds": null }
+    }
+  ]
+}

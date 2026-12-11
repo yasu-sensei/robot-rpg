@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ロボット換装シミュレーター</title>
+<style>
+  :root { color-scheme: dark; font: 100% system-ui, sans-serif; color: #edf3ff; background: #111827; }
+  * { box-sizing: border-box; }
+  body { margin: auto; max-width: 76rem; padding: 1rem; }
+  h1 { margin: 0 0 1rem; font-size: clamp(1.25rem, 4vw, 1.8rem); }
+  form { margin: 0; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .preview { position: sticky; top: .5rem; min-width: 0; }
+  #stage {
+    position: relative; isolation: isolate; overflow: hidden; width: min(100%, calc(100dvh - 7rem)); min-width: min(100%, 13rem); margin: auto;
+    aspect-ratio: 1; border: 1px solid #52667f; border-radius: .75rem; background-color: #1a273a;
+    background-image: linear-gradient(#8ea8cc22 1px, transparent 1px), linear-gradient(90deg, #8ea8cc22 1px, transparent 1px);
+    background-size: 10% 10%;
+  }
+  #skeleton { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .layer { position: absolute; width: 31%; }
+  .layer img { display: block; width: 100%; height: auto; }
+  [hidden] { display: none !important; }
+  .marker { position: absolute; z-index: 1; translate: -50% -50%; color: #a4f3ff; font-size: .7rem; text-shadow: 0 1px 4px black, 0 0 4px black; white-space: nowrap; pointer-events: none; }
+  .marker::before { content: '+'; margin-right: .25rem; font-weight: bold; font-size: 1rem; }
+  .marker.active { color: #ffda84; }
+  .controls { display: grid; gap: .75rem; min-width: 0; }
+  fieldset { margin: 0; min-width: 0; border: 1px solid #52667f; border-radius: .65rem; padding: .7rem; background: #192539; }
+  legend { padding: 0 .3rem; font-weight: 650; }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  label { display: block; }
+  .wide { grid-column: 1 / -1; }
+  input:not([type=checkbox]), select, button {
+    width: 100%; min-height: 44px; border: 1px solid #627792; border-radius: .4rem; padding: .35rem .5rem;
+    background: #111c2e; color: inherit; font: inherit;
+  }
+  input[type=range] { padding: 0; }
+  input[type=checkbox] { width: 1.2rem; height: 1.2rem; vertical-align: middle; }
+  .check { display: flex; align-items: center; gap: .4rem; min-height: 44px; }
+  button { cursor: pointer; background: #263e5e; }
+  :focus-visible { outline: 2px solid #83dcff; outline-offset: 2px; }
+  p { margin: .5rem 0; overflow-wrap: anywhere; }
+  #status { color: #b6ddff; }
+  @media (orientation: portrait) and (max-width: 45rem) {
+    .workspace { grid-template-columns: 1fr; }
+    .preview { z-index: 2; top: 0; background: #111827; padding-bottom: .35rem; }
+    #stage { width: min(100%, 40dvh); }
+  }
+</style>
+</head>
+<body>
+<h1>ロボット換装シミュレーター</h1>
+<main class="workspace">
+  <section class="preview" aria-label="機体プレビュー">
+    <div id="stage">
+      <img id="skeleton" alt="" hidden>
+    </div>
+  </section>
+  <form class="controls" id="controls" autocomplete="off">
+    <fieldset disabled>
+      <legend>パーツと配置</legend>
+      <div class="fields">
+        <label>部位 <select id="slot"></select></label>
+        <label>パーツ <select id="part"></select></label>
+        <label class="check"><input id="visible" type="checkbox">この部位を表示</label>
+        <label class="check"><input id="guides" type="checkbox">接合点を表示</label>
+        <label class="wide">ローカル画像 <input id="local" type="file" accept="image/*"></label>
+        <button class="wide" id="clear-local" type="button">ローカル画像を解除</button>
+        <label>X（%） <input id="x" type="number" min="-100" max="200" step="any" required></label>
+        <label>Y（%） <input id="y" type="number" min="-100" max="200" step="any" required></label>
+        <label>倍率 <input id="scale" type="number" min="0.05" max="5" step="any" required></label>
+        <label>回転（度） <input id="rotation" type="number" min="-360" max="360" step="any" required></label>
+        <label>重なり順 <input id="z" type="number" min="-100" max="100" step="1" required></label>
+      </div>
+      <p id="image-status" role="status"></p>
+    </fieldset>
+    <fieldset disabled>
+      <legend>骨格ガイド</legend>
+      <label>ガイド画像 <input id="guide-file" type="file" accept="image/*"></label>
+      <label class="check"><input id="guide-visible" type="checkbox">骨格を表示</label>
+      <label>不透明度 <input id="opacity" type="range" min="0" max="1" step="0.05"></label>
+      <button id="clear-guide" type="button">ガイド画像を解除</button>
+    </fieldset>
+    <fieldset disabled>
+      <legend>配置データ</legend>
+      <div class="fields">
+        <label class="wide">JSONを読み込む <input id="import" type="file" accept=".json,application/json"></label>
+        <button id="export" type="button">JSONを書き出す</button>
+        <button id="reset" type="button">初期化</button>
+      </div>
+    </fieldset>
+    <p id="status" role="status">パーツ一覧を読み込み中…</p>
+  </form>
+</main>
+<script type="module">
+  const slots = {
+    head: '頭', body: '胴', 'right-arm': '右腕', 'left-arm': '左腕', legs: '脚'
+  };
+  const ranges = {
+    x: [-100, 200], y: [-100, 200], scale: [0.05, 5], rotation: [-360, 360], z: [-100, 100]
+  };
+  const storageKey = 'robot-rpg.customize.v1';
+  const byId = id => document.getElementById(id);
+  const status = byId('status');
+  const stage = byId('stage');
+  const skeleton = byId('skeleton');
+  const layers = {};
+  let selected = 'head';
+  let catalog;
+  let state;
+
+  for (const [slot, label] of Object.entries(slots)) {
+    byId('slot').add(new Option(label, slot));
+    const layer = document.createElement('div');
+    layer.className = 'layer';
+    const image = new Image();
+    image.alt = label;
+    image.hidden = true;
+    layer.append(image);
+    const marker = document.createElement('span');
+    marker.className = 'marker';
+    marker.textContent = label;
+    stage.append(layer, marker);
+    layers[slot] = { layer, image, marker, source: '', result: '' };
+  }
+
+  function optionsFor(slot) {
+    return catalog.filter(part => part.slot === slot);
+  }
+
+  function defaults() {
+    const parts = Object.fromEntries(Object.keys(slots).map(slot => {
+      const part = optionsFor(slot)[0];
+      return [slot, { part: part?.id ?? '', visible: true, local: '', ...(part?.placement ??
+        { x: 50, y: 50, scale: 1, rotation: 0, z: 0 }) }];
+    }));
+    return { version: 1, parts, guides: true, skeleton: { image: '', visible: true, opacity: 0.35 } };
+  }
+
+  function validImage(value) {
+    return typeof value === 'string' && (value === '' || /^data:image\/[\w.+-]+;base64,[a-z0-9+/]+=*$/i.test(value));
+  }
+
+  function inRange(value, [min, max]) {
+    return Number.isFinite(value) && value >= min && value <= max;
+  }
+
+  function readState(value) {
+    if (value?.version !== 1 || typeof value.guides !== 'boolean' ||
+        !validImage(value.skeleton?.image) || typeof value.skeleton.visible !== 'boolean' ||
+        !inRange(value.skeleton.opacity, [0, 1])) {
+      throw new Error('対応する配置JSONではありません。');
+    }
+    for (const slot of Object.keys(slots)) {
+      const entry = value.parts?.[slot];
+      const options = optionsFor(slot);
+      const validPart = options.length ? options.some(part => part.id === entry?.part) : entry?.part === '';
+      if (!validPart || typeof entry.visible !== 'boolean' || !validImage(entry.local) ||
+          !Object.entries(ranges).every(([key, range]) => inRange(entry[key], range)) || !Number.isInteger(entry.z)) {
+        throw new Error(`${slots[slot]}の配置データが無効です。`);
+      }
+    }
+    return value;
+  }
+
+  function persist(message) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+      status.textContent = message;
+    } catch {
+      status.textContent = 'ブラウザーに保存できません。現在の配置はJSONで書き出せます。';
+    }
+  }
+
+  function renderImage(slot, source) {
+    const item = layers[slot];
+    if (item.source === source) return;
+    item.source = source;
+    item.result = source ? '読み込み中…' : '画像未設定';
+    item.image.hidden = true;
+    if (!source) {
+      item.image.removeAttribute('src');
+      return;
+    }
+    item.image.onload = () => {
+      item.result = '';
+      item.image.hidden = false;
+      showImageStatus();
+    };
+    item.image.onerror = () => {
+      item.result = '画像を読み込めません。配置の調整は続けられます。';
+      item.image.hidden = true;
+      showImageStatus();
+    };
+    item.image.src = source;
+  }
+
+  function showImageStatus() {
+    byId('image-status').textContent = layers[selected].result;
+  }
+
+  function render() {
+    for (const [slot, entry] of Object.entries(state.parts)) {
+      const part = optionsFor(slot).find(option => option.id === entry.part);
+      const joint = part?.joint ?? { x: 0.5, y: 0.5 };
+      const { layer, marker } = layers[slot];
+      renderImage(slot, entry.local || part?.image || '');
+      layer.hidden = !entry.visible;
+      layer.style.left = marker.style.left = `${entry.x}%`;
+      layer.style.top = marker.style.top = `${entry.y}%`;
+      layer.style.zIndex = entry.z + 101;
+      layer.style.transformOrigin = `${joint.x * 100}% ${joint.y * 100}%`;
+      layer.style.transform = `translate(${-joint.x * 100}%, ${-joint.y * 100}%) rotate(${entry.rotation}deg) scale(${entry.scale})`;
+      marker.hidden = !state.guides || !entry.visible;
+      marker.classList.toggle('active', slot === selected);
+      marker.style.zIndex = 202;
+    }
+    const guide = state.skeleton;
+    if (guide.image) {
+      if (skeleton.getAttribute('src') !== guide.image) skeleton.src = guide.image;
+    } else {
+      skeleton.removeAttribute('src');
+    }
+    skeleton.hidden = !guide.visible || !guide.image;
+    skeleton.style.opacity = guide.opacity;
+    showImageStatus();
+  }
+
+  function syncControls() {
+    const entry = state.parts[selected];
+    const select = byId('part');
+    select.replaceChildren(...optionsFor(selected).map(part => new Option(part.name, part.id)));
+    if (!select.length) select.add(new Option('画像未設定', ''));
+    select.value = entry.part;
+    byId('visible').checked = entry.visible;
+    byId('guides').checked = state.guides;
+    byId('guide-visible').checked = state.skeleton.visible;
+    byId('opacity').value = state.skeleton.opacity;
+    for (const key of Object.keys(ranges)) byId(key).value = entry[key];
+    render();
+  }
+
+  function changed(message = '配置をブラウザーに保存しました。') {
+    render();
+    persist(message);
+  }
+
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('画像ファイルを読み込めません。'));
+      reader.onload = () => {
+        if (!validImage(reader.result)) {
+          reject(new Error('画像ファイルを選択してください。'));
+          return;
+        }
+        const probe = new Image();
+        probe.onload = () => resolve(reader.result);
+        probe.onerror = () => reject(new Error('この画像形式を表示できません。'));
+        probe.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function bindUpload(id, apply) {
+    const input = byId(id);
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      try {
+        await apply(file, selected);
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+  }
+
+  byId('controls').addEventListener('submit', event => event.preventDefault());
+  byId('slot').addEventListener('change', event => {
+    selected = event.target.value;
+    syncControls();
+  });
+  byId('part').addEventListener('change', event => {
+    const part = optionsFor(selected).find(option => option.id === event.target.value);
+    if (!part) return;
+    Object.assign(state.parts[selected], part.placement, { part: part.id, local: '' });
+    syncControls();
+    persist('パーツの初期配置を適用しました。');
+  });
+  for (const key of Object.keys(ranges)) {
+    const field = byId(key);
+    field.addEventListener('input', () => {
+      if (!field.validity.valid) return;
+      state.parts[selected][key] = field.valueAsNumber;
+      changed();
+    });
+    field.addEventListener('blur', () => { field.value = state.parts[selected][key]; });
+  }
+  for (const [id, apply] of [
+    ['visible', value => { state.parts[selected].visible = value; }],
+    ['guides', value => { state.guides = value; }],
+    ['guide-visible', value => { state.skeleton.visible = value; }]
+  ]) {
+    byId(id).addEventListener('change', event => {
+      apply(event.target.checked);
+      changed();
+    });
+  }
+  byId('opacity').addEventListener('input', event => {
+    state.skeleton.opacity = event.target.valueAsNumber;
+    changed();
+  });
+  bindUpload('local', async (file, slot) => {
+    state.parts[slot].local = await loadImage(file);
+    changed();
+  });
+  byId('clear-local').addEventListener('click', () => {
+    state.parts[selected].local = '';
+    changed();
+  });
+  bindUpload('guide-file', async file => {
+    state.skeleton.image = await loadImage(file);
+    state.skeleton.visible = true;
+    syncControls();
+    persist('骨格ガイドを読み込みました。');
+  });
+  byId('clear-guide').addEventListener('click', () => {
+    state.skeleton.image = '';
+    changed();
+  });
+  bindUpload('import', async file => {
+    state = readState(JSON.parse(await file.text()));
+    syncControls();
+    persist('配置JSONを読み込みました。');
+  });
+  byId('export').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'robot-placement.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = '配置JSONを書き出しました。';
+  });
+  byId('reset').addEventListener('click', () => {
+    if (!confirm('すべての部位とガイドを初期状態に戻しますか？')) return;
+    state = defaults();
+    syncControls();
+    persist('初期配置に戻しました。');
+  });
+
+  try {
+    const response = await fetch('./parts.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    catalog = (await response.json()).parts;
+    if (!Array.isArray(catalog)) throw new Error('parts.json の形式が無効です。');
+    state = defaults();
+    status.textContent = '部位を選んで配置を調整できます。';
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) state = readState(JSON.parse(saved));
+    } catch {
+      status.textContent = '保存データを復元できないため、初期配置を表示しています。';
+    }
+    syncControls();
+    document.querySelectorAll('fieldset').forEach(fieldset => { fieldset.disabled = false; });
+  } catch (error) {
+    status.textContent = `パーツ一覧を読み込めません。HTTPサーバーから開いてください（${error.message}）。`;
+  }
+</script>
+</body>
+</html>
